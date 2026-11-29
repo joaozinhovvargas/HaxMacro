@@ -108,7 +108,7 @@ class Driver(private val svc: AccessibilityService) {
                 if (active) path.lineTo(tx, ty)
                 next = prev.continueStroke(path, 0, dur, active)
             }
-            builder.addStroke(next)
+            builder.addStroke(next!!)
         }
         if (kick) {
             val kp = Path()
