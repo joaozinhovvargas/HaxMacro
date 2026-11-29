@@ -33,10 +33,9 @@ class MacroAccessibilityService : AccessibilityService() {
     }
 }
 
-/** Mantém um dedo "segurando" o joystick (traço contínuo) e toca no CHUTAR quando pedido. */
 class Driver(private val svc: AccessibilityService) {
     private val main = Handler(Looper.getMainLooper())
-    private val dur = 60L
+    private val dur = 50L
 
     var joyX = 0f
     var joyY = 0f
@@ -54,6 +53,8 @@ class Driver(private val svc: AccessibilityService) {
     private var curX = 0f
     private var curY = 0f
     private var busy = false
+    private var busySince = 0L
+    private var gen = 0
 
     fun drive(dx: Float, dy: Float, kick: Boolean) {
         wantDx = dx
@@ -71,8 +72,14 @@ class Driver(private val svc: AccessibilityService) {
     }
 
     private fun pump() {
-        if (busy) return
-        // segurança: se o app parar de mandar comandos, solta tudo
+        if (busy) {
+            if (SystemClock.uptimeMillis() - busySince > 250) {
+                busy = false
+                stroke = null
+            } else {
+                return
+            }
+        }
         if (SystemClock.uptimeMillis() - lastCmd > 400) {
             wantActive = false
             wantKick = false
@@ -117,8 +124,11 @@ class Driver(private val svc: AccessibilityService) {
         }
 
         busy = true
+        busySince = SystemClock.uptimeMillis()
+        val myGen = ++gen
         val sent = svc.dispatchGesture(builder.build(), object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (myGen != gen) return
                 stroke = if (active) next else null
                 if (active) { curX = tx; curY = ty }
                 busy = false
@@ -126,11 +136,15 @@ class Driver(private val svc: AccessibilityService) {
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (myGen != gen) return
                 stroke = null
                 busy = false
                 main.postDelayed({ pump() }, 20)
             }
         }, main)
-        if (!sent) busy = false
+        if (!sent) {
+            busy = false
+            stroke = null
+        }
     }
 }

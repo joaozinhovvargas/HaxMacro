@@ -98,34 +98,3 @@ class Detector(private val w: Int, private val h: Int) {
 }
 
 /** Estratégia: ir pra trás da bola (alinhado com o gol) e empurrar/chutar pra frente. */
-object Brain {
-    fun decide(p: Blob, b: Blob, rp: Float, rb: Float, dir: Int): Cmd {
-        val contact = rp + rb
-        val ax = dir * (b.cx - p.cx)   // > 0: a bola está à frente do jogador, na direção do ataque
-        val ay = p.cy - b.cy
-        val dist = hypot(b.cx - p.cx, b.cy - p.cy)
-        val offset = contact + rp * 1.2f
-
-        val tx: Float
-        val ty: Float
-        if (ax > 0f && abs(ay) < rp * 1.4f) {
-            // alinhado atrás da bola: empurra
-            tx = b.cx; ty = b.cy
-        } else if (ax > 0f) {
-            // atrás da bola, mas fora de linha: ajusta
-            tx = b.cx - dir * offset; ty = b.cy
-        } else {
-            // à frente da bola: dá a volta por fora
-            val side = if (ay >= 0f) 1f else -1f
-            tx = b.cx - dir * offset * 1.6f
-            ty = b.cy + side * (contact + rp * 2.4f)
-        }
-
-        val kick = ax > dist * 0.35f && dist < contact * 1.3f + 3f
-        var dx = tx - p.cx
-        var dy = ty - p.cy
-        val n = hypot(dx, dy)
-        if (n < 2f) { dx = 0f; dy = 0f } else { dx /= n; dy /= n }
-        return Cmd(dx, dy, kick)
-    }
-}

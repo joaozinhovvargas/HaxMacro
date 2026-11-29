@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Gravity
@@ -38,6 +39,8 @@ class BotService : Service() {
     private var wm: WindowManager? = null
     private var overlay: Button? = null
     private var detector: Detector? = null
+    private var brain: Brain? = null
+    private val mainH = Handler(Looper.getMainLooper())
 
     @Volatile private var enabled = false
     private var screenW = 0
@@ -45,6 +48,10 @@ class BotService : Service() {
     private var lastProc = 0L
     private var missing = 0
     private var prevBall: Blob? = null
+    private var prevMe: Blob? = null
+    private var bvx = 0f
+    private var bvy = 0f
+    private var lastStatus = ""
     private var blue = false
     private var yellow = false
     private var dir = 1
@@ -134,6 +141,13 @@ class BotService : Service() {
         lp.y = 200
         wm?.addView(b, lp)
         overlay = b
+        lastStatus = "BOT: OFF"
+    }
+
+    private fun setStatus(s: String) {
+        if (s == lastStatus) return
+        lastStatus = s
+        mainH.post { overlay?.text = s }
     }
 
     private fun toggle() {
@@ -152,14 +166,18 @@ class BotService : Service() {
             d.joyRad = Config.JOY_R * screenW
             d.kickX = Config.KICK_CX * screenW
             d.kickY = Config.KICK_CY * screenH
+            brain = Brain(dir)
             missing = 0
             prevBall = null
+            prevMe = null
+            bvx = 0f
+            bvy = 0f
             enabled = true
-            overlay?.text = "BOT: ON"
+            setStatus("ON ...")
         } else {
             enabled = false
             MacroAccessibilityService.instance?.driver?.release()
-            overlay?.text = "BOT: OFF"
+            setStatus("BOT: OFF")
         }
     }
 
@@ -167,14 +185,18 @@ class BotService : Service() {
         val img = r.acquireLatestImage() ?: return
         try {
             val now = SystemClock.uptimeMillis()
-            if (!enabled || now - lastProc < 25) return
+            if (!enabled || now - lastProc < 20) return
+            val dt = (now - lastProc).coerceAtLeast(1L).toFloat()
             lastProc = now
             val drv = MacroAccessibilityService.instance?.driver ?: return
             val det = detector ?: return
+            val br = brain ?: return
             val plane = img.planes[0]
             det.run(plane.buffer, plane.rowStride, blue, yellow)
 
-            val me = det.team.maxByOrNull { it.area }
+            val pm = prevMe
+            val me = if (pm == null) det.team.maxByOrNull { it.area }
+            else det.team.minByOrNull { hypot(it.cx - pm.cx, it.cy - pm.cy) }
             val pb = prevBall
             val ball = if (pb == null) det.ball.maxByOrNull { it.area }
             else det.ball.minByOrNull { hypot(it.cx - pb.cx, it.cy - pb.cy) }
@@ -182,17 +204,35 @@ class BotService : Service() {
             if (me == null || ball == null) {
                 if (++missing > 12) {
                     drv.release()
+                    prevMe = null
                     prevBall = null
+                    bvx = 0f
+                    bvy = 0f
                 }
+                setStatus(
+                    if (me == null && ball == null) "ON sem ambos"
+                    else if (ball == null) "ON sem bola" else "ON sem jogador"
+                )
                 return
             }
             missing = 0
+
+            if (pb != null) {
+                bvx = bvx * 0.6f + ((ball.cx - pb.cx) / dt) * 0.4f
+                bvy = bvy * 0.6f + ((ball.cy - pb.cy) / dt) * 0.4f
+            }
+            prevMe = me
             prevBall = ball
+
+            val lead = 120f
+            val aimX = ball.cx + (bvx * lead).coerceIn(-30f, 30f)
+            val aimY = ball.cy + (bvy * lead).coerceIn(-30f, 30f)
 
             val rp = (sqrt(me.area / PI.toFloat()) + 1.5f).coerceIn(5f, 22f)
             val rb = (sqrt(ball.area / PI.toFloat()) + 1.5f).coerceIn(3f, 14f)
-            val c = Brain.decide(me, ball, rp, rb, dir)
+            val c = br.decide(me.cx, me.cy, ball.cx, ball.cy, aimX, aimY, rp, rb)
             drv.drive(c.dx, c.dy, c.kick)
+            setStatus("ON ✓")
         } finally {
             img.close()
         }
