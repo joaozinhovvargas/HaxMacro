@@ -201,7 +201,7 @@ class BotService : Service() {
     override fun onDestroy() {
         enabled = false
         MacroAccessibilityService.instance?.driver?.release()
-        overlay?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
+        overlay?.let { try { wm?.removeView(it) } catch (e: Exception) {} }
         vdisplay?.release()
         reader?.close()
         projection?.stop()
